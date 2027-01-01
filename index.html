@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#00a1d6">
+  <title>Bilibiliタイトル検索</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f4f7f9;
+      color: #20252a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: max(20px, env(safe-area-inset-top)) 12px max(20px, env(safe-area-inset-bottom));
+    }
+
+    main {
+      width: min(100%, 560px);
+      margin: 0 auto;
+      padding: 22px;
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 8px 32px rgb(23 45 58 / 9%);
+    }
+
+    h1 { margin: 0 0 8px; font-size: 1.45rem; }
+    h2 { margin: 24px 0 8px; font-size: 1.1rem; }
+    p, li { line-height: 1.6; }
+    .intro, .note { color: #58636b; }
+    .intro { margin: 0 0 20px; }
+    label { display: block; margin-bottom: 8px; font-weight: 650; }
+
+    input, textarea {
+      width: 100%;
+      border: 1px solid #b8c5cc;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 16px;
+    }
+
+    input { min-height: 48px; padding: 11px 12px; }
+    textarea { min-height: 112px; padding: 10px; }
+    input:focus, textarea:focus { border-color: #008fbe; outline: 3px solid rgb(0 161 214 / 18%); }
+
+    button {
+      width: 100%;
+      min-height: 48px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 9px;
+      background: #00a1d6;
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:active { background: #008dbb; }
+    .status { min-height: 1.5em; margin: 10px 0 0; color: #276343; font-size: .9rem; }
+    .note { margin: 16px 0 0; font-size: .9rem; }
+    ol { padding-left: 22px; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Bilibiliタイトル検索</h1>
+    <p class="intro">
+      どのページからでも検索語を入力してBilibili検索を開始できます。
+      検索結果が表示されたら、Safariのブックマークレットを実行します。
+    </p>
+
+    <form id="search-form">
+      <label for="query">検索語（複数語はスペース区切り）</label>
+      <input id="query" name="query" type="search" autocomplete="off"
+        placeholder="例: 初音ミク 演奏" enterkeyhint="search" required>
+      <button type="submit">Bilibiliで検索</button>
+    </form>
+
+    <h2>最初にブックマークレットを登録</h2>
+    <ol>
+      <li>下の「コードをコピー」を押します。</li>
+      <li>Safariで適当なページをブックマークし、名前を「Bilibiliタイトル絞り込み」にします。</li>
+      <li>ブックマークを編集し、URL欄をコピーしたコードに置き換えて保存します。</li>
+      <li>このページで検索し、開いたBilibiliページでそのブックマークをタップします。</li>
+    </ol>
+    <button id="copy-bookmarklet" type="button">ブックマークレットのコードをコピー</button>
+    <p class="status" id="status" aria-live="polite"></p>
+    <label for="bookmarklet-code">コピーできない場合は、コード欄を長押ししてコピーしてください</label>
+    <textarea id="bookmarklet-code" readonly spellcheck="false"></textarea>
+
+    <p class="note">
+      検索結果ページ以外でブックマークレットを実行すると検索語を聞き、検索ページへ移動します。
+      結果が表示されたらもう一度実行してください。ページ内と追加ページから検索結果を取得し、
+      タイトルにすべての検索語が含まれる動画だけを表示します。
+      Bilibiliの画面構成やアクセス制限が変わると動かなくなる場合があります。
+      検索語はBilibiliへ送られます。
+    </p>
+    <p class="note">
+      GitHub Pagesで公開するサイトは、リポジトリがPrivateでも通常はURLを知る人がアクセスできます。
+    </p>
+  </main>
+
+  <script>
+    const form = document.querySelector("#search-form");
+    const input = document.querySelector("#query");
+    const status = document.querySelector("#status");
+    const codeField = document.querySelector("#bookmarklet-code");
+
+    const bookmarkletSource = String.raw`(async()=>{const normalize=s=>(s||"").normalize("NFKC").toLowerCase().replace(/\s+/g," ").trim();const matchText=s=>normalize(s).replace(/\s+/g,"").replace(/[~〜]/g,"ー");try{const url=new URL(location.href);let query=url.searchParams.get("bse_filter")||"";if(!query)query=prompt("タイトルに含める語を入力してください",url.searchParams.get("keyword")||"")||"";query=query.trim();if(!query)return;const list=document.querySelector(".video-list.row");if(!list){const isSearchPage=location.hostname==="search.bilibili.com"||(location.hostname==="www.bilibili.com"&&location.pathname.startsWith("/search"));if(isSearchPage)throw Error("検索結果リストが見つかりません。Bilibiliの検索結果ページが表示された後に実行してください。");const chars=Array.from(query);const hasCjk=chars.some(c=>/[\u3040-\u30ff\u3400-\u9fff]/.test(c));const keyword=hasCjk&&!/\s/.test(query)&&chars.length>8?chars.slice(0,7).join(""):query;const search=new URL("https://search.bilibili.com/all");search.searchParams.set("keyword",keyword);search.searchParams.set("from_source","websearch");search.searchParams.set("bse_filter",query);alert("Bilibiliの検索結果を開きます。結果が表示されたら、このブックマークレットをもう一度実行してください。");location.assign(search.href);return}const status=document.createElement("div");status.setAttribute("role","status");status.style.cssText="padding:10px;color:#555;font-size:14px";list.before(status);const terms=query.split(/\s+/).filter(Boolean).map(matchText);const getItems=root=>{const box=root.querySelector(".video-list.row");return box?[...box.children].filter(x=>x.querySelector('a[href*="/video/"]')):[]};const getKey=item=>{const a=item.querySelector('a[href*="/video/"]');return a?new URL(a.href,location.href).pathname:""};const getTitle=item=>{const a=item.querySelector('a[href*="/video/"]');const e=item.querySelector("h3,h2")||item.querySelector('[class*="title"]')||(a&&a.querySelector("[title]"));return e?e.getAttribute("title")||e.textContent||e.getAttribute("aria-label"):a&&(a.getAttribute("title")||a.textContent)||""};const matches=item=>{const title=matchText(getTitle(item));return terms.every(t=>title.includes(t))};const pageNumbers=[...document.querySelectorAll(".vui_pagenation--btn-num")].map(x=>parseInt(x.textContent.trim(),10)).filter(x=>Number.isInteger(x)&&x>0);const lastPage=Math.max(1,...pageNumbers);const seen=new Set();const found=[];for(const item of getItems(document)){const key=getKey(item);if(key&&!seen.has(key)){seen.add(key);if(matches(item))found.push(item)}}const base=new URL(location.href);base.searchParams.delete("page");base.searchParams.delete("o");base.searchParams.delete("bse_filter");for(let start=2;start<=lastPage;start+=12){const end=Math.min(start+11,lastPage);status.textContent="検索結果を取得中... "+start+"〜"+end+" / "+lastPage+"ページ";const pages=await Promise.all(Array.from({length:end-start+1},async(_,i)=>{const page=start+i;const target=new URL(base);target.searchParams.set("page",String(page));const response=await fetch(target.href,{credentials:"same-origin"});if(!response.ok)throw Error(page+"ページ目の取得に失敗しました (HTTP "+response.status+")");const doc=new DOMParser().parseFromString(await response.text(),"text/html");if(!doc.querySelector(".video-list.row"))throw Error(page+"ページ目の検索結果を読み取れませんでした");return getItems(doc)}));for(const items of pages)for(const item of items){const key=getKey(item);if(key&&!seen.has(key)){seen.add(key);if(matches(item))found.push(item.cloneNode(true))}}}list.replaceChildren(...found);document.querySelectorAll(".vui_pagenation").forEach(x=>x.style.display="none");status.textContent=found.length?found.length+"件の一致する動画を表示しています。":"一致する動画がありません。";if(!found.length)list.textContent="一致する動画がありません。"}catch(error){console.error("Bilibili title filter failed:",error);alert("タイトル絞り込みに失敗しました: "+error.message)}})()`;
+    codeField.value = `javascript:${bookmarkletSource}`;
+
+    function broadenSearchKeyword(query) {
+      const characters = Array.from(query);
+      const hasCjk = characters.some((character) =>
+        /[\u3040-\u30ff\u3400-\u9fff]/.test(character)
+      );
+      const shouldBroaden =
+        hasCjk && !/\s/.test(query) && characters.length > 8;
+      return shouldBroaden ? characters.slice(0, 7).join("") : query;
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const query = input.value.trim();
+      if (!query) {
+        input.focus();
+        return;
+      }
+
+      const params = new URLSearchParams({
+        keyword: broadenSearchKeyword(query),
+        from_source: "websearch",
+        bse_filter: query
+      });
+      window.location.assign(`https://search.bilibili.com/all?${params}`);
+    });
+
+    document.querySelector("#copy-bookmarklet").addEventListener("click", async () => {
+      status.textContent = "";
+      codeField.focus();
+      codeField.select();
+      try {
+        await navigator.clipboard.writeText(codeField.value);
+        status.textContent = "コードをコピーしました。SafariのブックマークURL欄に貼り付けてください。";
+      } catch (error) {
+        status.textContent = "自動コピーできませんでした。コード欄を長押ししてコピーしてください。";
+      }
+    });
+  </script>
+</body>
+</html>
