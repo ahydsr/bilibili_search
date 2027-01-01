@@ -133,12 +133,10 @@
     const desktopList = document.querySelector(".video-list.row");
     const mobileRoot = document.querySelector(".m-search-result") ||
       document.querySelector(".video-list:not(.row)");
-    const mobileList = mobileRoot &&
-      (mobileRoot.matches(".video-list") ? mobileRoot : mobileRoot.querySelector(".video-list"));
 
     if (!desktopList && mobileRoot) {
-      const cards = () => [...mobileRoot.querySelectorAll(".card-box")]
-        .filter((box) => box.querySelector(".wx-tag.v-card-single[data-aid]"));
+      const cards = () => [...document.querySelectorAll(".card-box")]
+        .filter((box) => box.querySelector(".info .title, h2.title, .title"));
       if (!cards().length) {
         throw new Error("モバイル検索結果がまだ読み込まれていません。表示後にもう一度実行してください。");
       }
@@ -150,7 +148,7 @@
         document.head.append(filterStyle);
       }
       filterStyle.textContent =
-        ".m-search-result .card-box[data-bse-filter-hide='true'], .video-list:not(.row) .card-box[data-bse-filter-hide='true'] { display: none !important; }";
+        ".card-box[data-bse-filter-hide='true'] { display: none !important; }";
 
       let status = document.querySelector("[data-bse-filter-status]");
       if (!status) {
@@ -158,8 +156,7 @@
         status.dataset.bseFilterStatus = "true";
         status.setAttribute("role", "status");
         status.style.cssText = "padding:10px;color:#555;font-size:14px";
-        if (mobileList) mobileList.before(status);
-        else mobileRoot.before(status);
+        cards()[0].before(status);
       }
 
       let observer;
@@ -224,7 +221,7 @@
       };
 
       observer = new MutationObserver(scheduleApply);
-      observer.observe(mobileRoot, { childList: true, subtree: true });
+      observer.observe(document.body, { childList: true, subtree: true });
       apply();
       return;
     }
