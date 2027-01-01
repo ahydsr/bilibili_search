@@ -49,6 +49,8 @@
     input { min-height: 48px; padding: 11px 12px; }
     textarea { min-height: 112px; padding: 10px; }
     input:focus, textarea:focus { border-color: #008fbe; outline: 3px solid rgb(0 161 214 / 18%); }
+    .input-row { display: flex; gap: 8px; }
+    .input-row input { min-width: 0; flex: 1; }
 
     button {
       width: 100%;
@@ -64,6 +66,16 @@
     }
 
     button:active { background: #008dbb; }
+    .paste-button {
+      width: auto;
+      min-width: 84px;
+      margin: 0;
+      padding: 0 12px;
+      background: #edf7fa;
+      color: #00769d;
+    }
+
+    .paste-button:active { background: #ddeef3; }
     .status { min-height: 1.5em; margin: 10px 0 0; color: #276343; font-size: .9rem; }
     .status.error { color: #b42318; }
     .note { margin: 16px 0 0; font-size: .9rem; }
@@ -81,8 +93,12 @@
 
     <form id="search-form">
       <label for="query">検索語（複数語はスペース区切り）</label>
-      <input id="query" name="query" type="search" autocomplete="off"
-        placeholder="例: 初音ミク 演奏" enterkeyhint="search" required>
+      <div class="input-row">
+        <input id="query" name="query" type="search" autocomplete="off"
+          placeholder="例: 初音ミク 演奏" enterkeyhint="search" required>
+        <button id="paste-search" class="paste-button" type="button">貼り付け</button>
+      </div>
+      <p class="status" id="search-paste-status" aria-live="polite"></p>
       <button type="submit">Bilibiliで検索</button>
     </form>
 
@@ -92,9 +108,12 @@
     </p>
     <form id="video-form">
       <label for="video-url">動画URL</label>
-      <input id="video-url" name="video-url" type="text" inputmode="url"
-        autocomplete="url" autocapitalize="off" spellcheck="false"
-        placeholder="https://www.youtube.com/watch?v=..." enterkeyhint="done" required>
+      <div class="input-row">
+        <input id="video-url" name="video-url" type="text" inputmode="url"
+          autocomplete="url" autocapitalize="off" spellcheck="false"
+          placeholder="https://www.youtube.com/watch?v=..." enterkeyhint="done" required>
+        <button id="paste-video-url" class="paste-button" type="button">貼り付け</button>
+      </div>
       <button type="submit">URLとコマンドを作成</button>
     </form>
     <p class="status" id="video-status" aria-live="polite"></p>
@@ -142,6 +161,7 @@
     const normalizedUrlField = document.querySelector("#normalized-url");
     const ytdlpCommandField = document.querySelector("#ytdlp-command");
     const videoStatus = document.querySelector("#video-status");
+    const searchPasteStatus = document.querySelector("#search-paste-status");
 
     const bookmarkletSource = "javascript:(function(){var s=document.createElement('script');s.src='https://ahydsr.github.io/bilibili_search/bookmarklet.js?'+Date.now();s.onerror=function(){alert('Could not load the bookmarklet script. Check your connection.')};document.head.appendChild(s);})();";
     codeField.value = bookmarkletSource;
@@ -155,6 +175,35 @@
         hasCjk && !/\s/.test(query) && characters.length > 8;
       return shouldBroaden ? characters.slice(0, 7).join("") : query;
     }
+
+    async function pasteFromClipboard(target, message) {
+      message.textContent = "クリップボードを読み取っています...";
+      message.classList.remove("error");
+      try {
+        const text = await navigator.clipboard.readText();
+        if (!text) {
+          message.textContent = "クリップボードにテキストがありません。";
+          message.classList.add("error");
+          return;
+        }
+
+        target.value = text.trim();
+        target.focus();
+        message.textContent = "貼り付けました。";
+        message.classList.remove("error");
+      } catch (error) {
+        message.textContent = "クリップボードを読み取れません。入力欄を選択して貼り付けてください。";
+        message.classList.add("error");
+      }
+    }
+
+    document.querySelector("#paste-search").addEventListener("click", () => {
+      pasteFromClipboard(input, searchPasteStatus);
+    });
+
+    document.querySelector("#paste-video-url").addEventListener("click", () => {
+      pasteFromClipboard(videoInput, videoStatus);
+    });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
