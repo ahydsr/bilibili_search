@@ -149,18 +149,34 @@
         mobileList.before(status);
       }
 
+      let observer;
+      let applyScheduled = false;
+      const scheduleApply = () => {
+        if (applyScheduled) return;
+        applyScheduled = true;
+        requestAnimationFrame(() => {
+          applyScheduled = false;
+          apply();
+        });
+      };
       const setVisible = (card, visible) => {
         if (visible) {
-          card.hidden = false;
           const original = originalDisplays.get(card);
           if (original) {
+            card.hidden = false;
             if (original.value) card.style.setProperty("display", original.value, original.priority);
             else card.style.removeProperty("display");
             originalDisplays.delete(card);
+          } else if (card.hidden || card.style.getPropertyValue("display") === "none") {
+            card.hidden = false;
+            card.style.removeProperty("display");
           }
           return;
         }
 
+        if (card.hidden &&
+            card.style.getPropertyValue("display") === "none" &&
+            card.style.getPropertyPriority("display") === "important") return;
         if (!originalDisplays.has(card)) {
           originalDisplays.set(card, {
             value: card.style.getPropertyValue("display"),
@@ -174,6 +190,10 @@
       const apply = () => {
         let matched = 0;
         for (const card of cards()) {
+          if (!card.dataset.bseFilterStyleWatching) {
+            card.dataset.bseFilterStyleWatching = "true";
+            observer.observe(card, { attributes: true, attributeFilter: ["style"] });
+          }
           const titleElement = card.querySelector(".info .title, h2.title, .title");
           const title = matchText(titleElement ? titleElement.textContent : "");
           const keep = terms.every((term) => title.includes(term));
@@ -181,15 +201,13 @@
           if (keep) matched++;
         }
         status.textContent = matched
-          ? matched + "件が一致。下にスクロールすると追加結果にも絞り込みます。"
-          : "一致する動画がありません。";
+          ? "タイトル一致: " + matched + "件。下にスクロールすると追加結果にも絞り込みます。"
+          : "タイトル一致: 0件。";
       };
 
+      observer = new MutationObserver(scheduleApply);
+      observer.observe(mobileList, { childList: true, subtree: true });
       apply();
-      if (!mobileList.dataset.bseFilterWatching) {
-        mobileList.dataset.bseFilterWatching = "true";
-        new MutationObserver(apply).observe(mobileList, { childList: true, subtree: true });
-      }
       return;
     }
 
