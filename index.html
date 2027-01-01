@@ -115,7 +115,190 @@
     const status = document.querySelector("#status");
     const codeField = document.querySelector("#bookmarklet-code");
 
-    const bookmarkletSource = String.raw`(async()=>{const normalize=s=>(s||"").normalize("NFKC").toLowerCase().replace(/\s+/g," ").trim();const matchText=s=>normalize(s).replace(/\s+/g,"").replace(/[~〜]/g,"ー");try{const url=new URL(location.href);let query=url.searchParams.get("bse_filter")||"";if(!query)query=prompt("タイトルに含める語を入力してください",url.searchParams.get("keyword")||"")||"";query=query.trim();if(!query)return;const terms=query.split(/\s+/).filter(Boolean).map(matchText);const desktopList=document.querySelector(".video-list.row");const mobileList=document.querySelector(".m-search-result .video-list, .video-list:not(.row)");if(!desktopList&&mobileList){const cards=()=>[...mobileList.querySelectorAll(".card-box > [data-aid], .wx-tag.v-card-single[data-aid]")];if(!cards().length)throw Error("モバイル検索結果がまだ読み込まれていません。表示後にもう一度実行してください。");let status=document.querySelector("[data-bse-filter-status]");if(!status){status=document.createElement("div");status.dataset.bseFilterStatus="true";status.setAttribute("role","status");status.style.cssText="padding:10px;color:#555;font-size:14px";mobileList.before(status)}const apply=()=>{let matched=0;for(const card of cards()){const title=matchText(card.querySelector(".info .title, h2.title, .title")?.textContent||"");const keep=terms.every(term=>title.includes(term));card.hidden=!keep;if(keep)matched++}status.textContent=matched?matched+"件が一致。下にスクロールすると追加結果にも絞り込みます。":"一致する動画がありません。"};apply();if(!mobileList.dataset.bseFilterWatching){mobileList.dataset.bseFilterWatching="true";new MutationObserver(apply).observe(mobileList,{childList:true,subtree:true})}return}if(!desktopList){const isSearchPage=location.hostname==="search.bilibili.com"||((location.hostname==="www.bilibili.com"||location.hostname==="m.bilibili.com")&&location.pathname.startsWith("/search"));if(isSearchPage)throw Error("検索結果の一覧を認識できませんでした。検索結果が表示された後に実行してください。");const chars=Array.from(query);const hasCjk=chars.some(c=>/[\u3040-\u30ff\u3400-\u9fff]/.test(c));const keyword=hasCjk&&!/\s/.test(query)&&chars.length>8?chars.slice(0,7).join(""):query;const search=new URL("https://m.bilibili.com/search");search.searchParams.set("keyword",keyword);search.searchParams.set("from_source","websearch");search.searchParams.set("bse_filter",query);alert("Bilibiliの検索結果を開きます。結果が表示されたら、このブックマークレットをもう一度実行してください。");location.assign(search.href);return}const status=document.createElement("div");status.setAttribute("role","status");status.style.cssText="padding:10px;color:#555;font-size:14px";desktopList.before(status);const getItems=root=>{const box=root.querySelector(".video-list.row");return box?[...box.children].filter(x=>x.querySelector('a[href*="/video/"]')):[]};const getKey=item=>{const a=item.querySelector('a[href*="/video/"]');return a?new URL(a.href,location.href).pathname:""};const getTitle=item=>{const a=item.querySelector('a[href*="/video/"]');const e=item.querySelector("h3,h2")||item.querySelector('[class*="title"]')||(a&&a.querySelector("[title]"));return e?e.getAttribute("title")||e.textContent||e.getAttribute("aria-label"):a&&(a.getAttribute("title")||a.textContent)||""};const matches=item=>{const title=matchText(getTitle(item));return terms.every(t=>title.includes(t))};const pageNumbers=[...document.querySelectorAll(".vui_pagenation--btn-num")].map(x=>parseInt(x.textContent.trim(),10)).filter(x=>Number.isInteger(x)&&x>0);const lastPage=Math.max(1,...pageNumbers);const seen=new Set();const found=[];for(const item of getItems(document)){const key=getKey(item);if(key&&!seen.has(key)){seen.add(key);if(matches(item))found.push(item)}}const base=new URL(location.href);base.searchParams.delete("page");base.searchParams.delete("o");base.searchParams.delete("bse_filter");for(let start=2;start<=lastPage;start+=12){const end=Math.min(start+11,lastPage);status.textContent="検索結果を取得中... "+start+"〜"+end+" / "+lastPage+"ページ";const pages=await Promise.all(Array.from({length:end-start+1},async(_,i)=>{const page=start+i;const target=new URL(base);target.searchParams.set("page",String(page));const response=await fetch(target.href,{credentials:"same-origin"});if(!response.ok)throw Error(page+"ページ目の取得に失敗しました (HTTP "+response.status+")");const doc=new DOMParser().parseFromString(await response.text(),"text/html");if(!doc.querySelector(".video-list.row"))throw Error(page+"ページ目の検索結果を読み取れませんでした");return getItems(doc)}));for(const items of pages)for(const item of items){const key=getKey(item);if(key&&!seen.has(key)){seen.add(key);if(matches(item))found.push(item.cloneNode(true))}}}desktopList.replaceChildren(...found);document.querySelectorAll(".vui_pagenation").forEach(x=>x.style.display="none");status.textContent=found.length?found.length+"件の一致する動画を表示しています。":"一致する動画がありません。";if(!found.length)desktopList.textContent="一致する動画がありません。"}catch(error){console.error("Bilibili title filter failed:",error);alert("タイトル絞り込みに失敗しました: "+error.message)}})()`;
+    const bookmarkletSource = String.raw`(async () => {
+  const normalize = (text) => (text || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  const matchText = (text) => normalize(text).replace(/\s+/g, "").replace(/[~〜]/g, "ー");
+  const originalDisplays = new WeakMap();
+
+  try {
+    const url = new URL(location.href);
+    let query = url.searchParams.get("bse_filter") || "";
+    if (!query) {
+      query = prompt("タイトルに含める語を入力してください", url.searchParams.get("keyword") || "") || "";
+    }
+    query = query.trim();
+    if (!query) return;
+
+    const terms = query.split(/\s+/).filter(Boolean).map(matchText);
+    const desktopList = document.querySelector(".video-list.row");
+    const mobileList = document.querySelector(".m-search-result .video-list, .video-list:not(.row)");
+
+    if (!desktopList && mobileList) {
+      const cards = () => [...mobileList.querySelectorAll(".card-box > [data-aid], .wx-tag.v-card-single[data-aid]")];
+      if (!cards().length) {
+        throw new Error("モバイル検索結果がまだ読み込まれていません。表示後にもう一度実行してください。");
+      }
+
+      let status = document.querySelector("[data-bse-filter-status]");
+      if (!status) {
+        status = document.createElement("div");
+        status.dataset.bseFilterStatus = "true";
+        status.setAttribute("role", "status");
+        status.style.cssText = "padding:10px;color:#555;font-size:14px";
+        mobileList.before(status);
+      }
+
+      const setVisible = (card, visible) => {
+        if (visible) {
+          card.hidden = false;
+          const original = originalDisplays.get(card);
+          if (original) {
+            if (original.value) card.style.setProperty("display", original.value, original.priority);
+            else card.style.removeProperty("display");
+            originalDisplays.delete(card);
+          }
+          return;
+        }
+
+        if (!originalDisplays.has(card)) {
+          originalDisplays.set(card, {
+            value: card.style.getPropertyValue("display"),
+            priority: card.style.getPropertyPriority("display")
+          });
+        }
+        card.hidden = true;
+        card.style.setProperty("display", "none", "important");
+      };
+
+      const apply = () => {
+        let matched = 0;
+        for (const card of cards()) {
+          const titleElement = card.querySelector(".info .title, h2.title, .title");
+          const title = matchText(titleElement ? titleElement.textContent : "");
+          const keep = terms.every((term) => title.includes(term));
+          setVisible(card, keep);
+          if (keep) matched++;
+        }
+        status.textContent = matched
+          ? matched + "件が一致。下にスクロールすると追加結果にも絞り込みます。"
+          : "一致する動画がありません。";
+      };
+
+      apply();
+      if (!mobileList.dataset.bseFilterWatching) {
+        mobileList.dataset.bseFilterWatching = "true";
+        new MutationObserver(apply).observe(mobileList, { childList: true, subtree: true });
+      }
+      return;
+    }
+
+    if (!desktopList) {
+      const isSearchPage = location.hostname === "search.bilibili.com" ||
+        ((location.hostname === "www.bilibili.com" || location.hostname === "m.bilibili.com") &&
+          location.pathname.startsWith("/search"));
+      if (isSearchPage) {
+        throw new Error("検索結果の一覧を認識できませんでした。検索結果が表示された後に実行してください。");
+      }
+
+      const characters = Array.from(query);
+      const hasCjk = characters.some((character) => /[\u3040-\u30ff\u3400-\u9fff]/.test(character));
+      const keyword = hasCjk && !/\s/.test(query) && characters.length > 8
+        ? characters.slice(0, 7).join("")
+        : query;
+      const search = new URL("https://m.bilibili.com/search");
+      search.searchParams.set("keyword", keyword);
+      search.searchParams.set("from_source", "websearch");
+      search.searchParams.set("bse_filter", query);
+      alert("Bilibiliの検索結果を開きます。結果が表示されたら、このブックマークレットをもう一度実行してください。");
+      location.assign(search.href);
+      return;
+    }
+
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.style.cssText = "padding:10px;color:#555;font-size:14px";
+    desktopList.before(status);
+    const getItems = (root) => {
+      const list = root.querySelector(".video-list.row");
+      return list ? [...list.children].filter((item) => item.querySelector('a[href*="/video/"]')) : [];
+    };
+    const getKey = (item) => {
+      const link = item.querySelector('a[href*="/video/"]');
+      return link ? new URL(link.href, location.href).pathname : "";
+    };
+    const getTitle = (item) => {
+      const link = item.querySelector('a[href*="/video/"]');
+      const title = item.querySelector("h3,h2") ||
+        item.querySelector('[class*="title"]') ||
+        (link && link.querySelector("[title]"));
+      return title
+        ? title.getAttribute("title") || title.textContent || title.getAttribute("aria-label")
+        : link && (link.getAttribute("title") || link.textContent) || "";
+    };
+    const matches = (item) => {
+      const title = matchText(getTitle(item));
+      return terms.every((term) => title.includes(term));
+    };
+    const pageNumbers = [...document.querySelectorAll(".vui_pagenation--btn-num")]
+      .map((button) => Number.parseInt(button.textContent.trim(), 10))
+      .filter((page) => Number.isInteger(page) && page > 0);
+    const lastPage = Math.max(1, ...pageNumbers);
+    const seen = new Set();
+    const found = [];
+
+    for (const item of getItems(document)) {
+      const key = getKey(item);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        if (matches(item)) found.push(item);
+      }
+    }
+
+    const base = new URL(location.href);
+    base.searchParams.delete("page");
+    base.searchParams.delete("o");
+    base.searchParams.delete("bse_filter");
+
+    for (let start = 2; start <= lastPage; start += 12) {
+      const end = Math.min(start + 11, lastPage);
+      status.textContent = "検索結果を取得中... " + start + "〜" + end + " / " + lastPage + "ページ";
+      const pages = await Promise.all(
+        Array.from({ length: end - start + 1 }, async (_value, index) => {
+          const page = start + index;
+          const pageUrl = new URL(base);
+          pageUrl.searchParams.set("page", String(page));
+          const response = await fetch(pageUrl.href, { credentials: "same-origin" });
+          if (!response.ok) throw new Error(page + "ページ目の取得に失敗しました (HTTP " + response.status + ")");
+          const pageDocument = new DOMParser().parseFromString(await response.text(), "text/html");
+          if (!pageDocument.querySelector(".video-list.row")) {
+            throw new Error(page + "ページ目の検索結果を読み取れませんでした");
+          }
+          return getItems(pageDocument);
+        })
+      );
+
+      for (const items of pages) {
+        for (const item of items) {
+          const key = getKey(item);
+          if (key && !seen.has(key)) {
+            seen.add(key);
+            if (matches(item)) found.push(item.cloneNode(true));
+          }
+        }
+      }
+    }
+
+    desktopList.replaceChildren(...found);
+    document.querySelectorAll(".vui_pagenation").forEach((nav) => nav.style.display = "none");
+    status.textContent = found.length
+      ? found.length + "件の一致する動画を表示しています。"
+      : "一致する動画がありません。";
+    if (!found.length) desktopList.textContent = "一致する動画がありません。";
+  } catch (error) {
+    console.error("Bilibili title filter failed:", error);
+    alert("タイトル絞り込みに失敗しました: " + error.message);
+  }
+})();`;
     codeField.value = `javascript:${bookmarkletSource}`;
 
     function broadenSearchKeyword(query) {
