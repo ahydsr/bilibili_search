@@ -135,8 +135,20 @@
       document.querySelector(".video-list:not(.row)");
 
     if (!desktopList && mobileRoot) {
-      const cards = () => [...document.querySelectorAll(".card-box")]
-        .filter((box) => box.querySelector(".info .title, h2.title, .title"));
+      const cards = () => {
+        const found = new Set();
+        const titleElements = document.querySelectorAll(
+          ".info .title, h2.title, .title, [class*='video-title'], h2, h3"
+        );
+        for (const title of titleElements) {
+          if (!title.textContent.trim()) continue;
+          const card = title.closest(
+            ".card-box, [data-aid], [class*='video'][class*='card'], [class*='video'][class*='item'], article, li"
+          );
+          if (card) found.add(card);
+        }
+        return [...found];
+      };
       if (!cards().length) {
         throw new Error("モバイル検索結果がまだ読み込まれていません。表示後にもう一度実行してください。");
       }
@@ -148,7 +160,7 @@
         document.head.append(filterStyle);
       }
       filterStyle.textContent =
-        ".card-box[data-bse-filter-hide='true'] { display: none !important; }";
+        "[data-bse-filter-hide='true'] { display: none !important; }";
 
       let status = document.querySelector("[data-bse-filter-status]");
       if (!status) {
