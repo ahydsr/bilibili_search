@@ -134,7 +134,8 @@
     const mobileList = document.querySelector(".m-search-result .video-list, .video-list:not(.row)");
 
     if (!desktopList && mobileList) {
-      const cards = () => [...mobileList.querySelectorAll(".card-box > [data-aid], .wx-tag.v-card-single[data-aid]")];
+      const cards = () => [...mobileList.querySelectorAll(".card-box")]
+        .filter((box) => box.querySelector(".wx-tag.v-card-single[data-aid]"));
       if (!cards().length) {
         throw new Error("モバイル検索結果がまだ読み込まれていません。表示後にもう一度実行してください。");
       }
