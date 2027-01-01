@@ -131,14 +131,26 @@
 
     const terms = query.split(/\s+/).filter(Boolean).map(matchText);
     const desktopList = document.querySelector(".video-list.row");
-    const mobileList = document.querySelector(".m-search-result .video-list, .video-list:not(.row)");
+    const mobileRoot = document.querySelector(".m-search-result") ||
+      document.querySelector(".video-list:not(.row)");
+    const mobileList = mobileRoot &&
+      (mobileRoot.matches(".video-list") ? mobileRoot : mobileRoot.querySelector(".video-list"));
 
-    if (!desktopList && mobileList) {
-      const cards = () => [...mobileList.querySelectorAll(".card-box")]
+    if (!desktopList && mobileRoot) {
+      const cards = () => [...mobileRoot.querySelectorAll(".card-box")]
         .filter((box) => box.querySelector(".wx-tag.v-card-single[data-aid]"));
       if (!cards().length) {
         throw new Error("モバイル検索結果がまだ読み込まれていません。表示後にもう一度実行してください。");
       }
+
+      let filterStyle = document.querySelector("#bse-mobile-filter-style");
+      if (!filterStyle) {
+        filterStyle = document.createElement("style");
+        filterStyle.id = "bse-mobile-filter-style";
+        document.head.append(filterStyle);
+      }
+      filterStyle.textContent =
+        ".m-search-result .card-box[data-bse-filter-hide='true'], .video-list:not(.row) .card-box[data-bse-filter-hide='true'] { display: none !important; }";
 
       let status = document.querySelector("[data-bse-filter-status]");
       if (!status) {
@@ -146,7 +158,8 @@
         status.dataset.bseFilterStatus = "true";
         status.setAttribute("role", "status");
         status.style.cssText = "padding:10px;color:#555;font-size:14px";
-        mobileList.before(status);
+        if (mobileList) mobileList.before(status);
+        else mobileRoot.before(status);
       }
 
       let observer;
@@ -161,6 +174,7 @@
       };
       const setVisible = (card, visible) => {
         if (visible) {
+          delete card.dataset.bseFilterHide;
           const original = originalDisplays.get(card);
           if (original) {
             card.hidden = false;
@@ -184,12 +198,15 @@
           });
         }
         card.hidden = true;
+        card.dataset.bseFilterHide = "true";
         card.style.setProperty("display", "none", "important");
       };
 
       const apply = () => {
         let matched = 0;
-        for (const card of cards()) {
+        let hidden = 0;
+        const allCards = cards();
+        for (const card of allCards) {
           if (!card.dataset.bseFilterStyleWatching) {
             card.dataset.bseFilterStyleWatching = "true";
             observer.observe(card, { attributes: true, attributeFilter: ["style"] });
@@ -199,14 +216,15 @@
           const keep = terms.every((term) => title.includes(term));
           setVisible(card, keep);
           if (keep) matched++;
+          else hidden++;
         }
         status.textContent = matched
-          ? "タイトル一致: " + matched + "件。下にスクロールすると追加結果にも絞り込みます。"
-          : "タイトル一致: 0件。";
+          ? "タイトル一致: " + matched + "件 / 非表示: " + hidden + "件。"
+          : "タイトル一致: 0件 / 非表示: " + hidden + "件。";
       };
 
       observer = new MutationObserver(scheduleApply);
-      observer.observe(mobileList, { childList: true, subtree: true });
+      observer.observe(mobileRoot, { childList: true, subtree: true });
       apply();
       return;
     }
