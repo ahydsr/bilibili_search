@@ -197,7 +197,7 @@
         const parsed = new DOMParser().parseFromString(String(value || ""), "text/html");
         return (parsed.body.textContent || "").replace(/\s+/g, " ").trim();
       };
-      const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+      const pageConcurrency = 12;
 
       try {
         status.textContent = "Bilibiliから検索結果を取得しています...";
@@ -212,8 +212,8 @@
         }
 
         const allResults = firstPage.result.slice();
-        for (let start = 2; start <= pageCount; start += 4) {
-          const end = Math.min(start + 3, pageCount);
+        for (let start = 2; start <= pageCount; start += pageConcurrency) {
+          const end = Math.min(start + pageConcurrency - 1, pageCount);
           status.textContent = "全" + pageCount + "ページ中 " + start + "〜" + end +
             "ページを取得しています...";
           const batch = await Promise.all(
@@ -222,7 +222,6 @@
             )
           );
           for (const pageData of batch) allResults.push(...pageData.result);
-          if (end < pageCount) await pause(150);
         }
 
         const seen = new Set();
