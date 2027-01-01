@@ -38,11 +38,140 @@
       if (currentList) host.insertBefore(status, currentList);
       else if (!status.isConnected) host.prepend(status);
 
-      const requestPage = async (page) => {
-        const apiUrl = new URL("https://api.bilibili.com/x/web-interface/search/type");
-        apiUrl.searchParams.set("search_type", "video");
-        apiUrl.searchParams.set("keyword", searchKeyword);
-        apiUrl.searchParams.set("page", String(page));
+      const getWbiMixinKey = async () => {
+        const response = await fetch("https://api.bilibili.com/x/web-interface/nav", {
+          credentials: "include"
+        });
+        if (!response.ok) {
+          throw new Error("署名キーの取得に失敗しました (HTTP " + response.status + ")");
+        }
+        const payload = await response.json();
+        const wbiImage = payload && payload.data && payload.data.wbi_img;
+        if (!wbiImage || !wbiImage.img_url || !wbiImage.sub_url) {
+          throw new Error("Bilibiliの署名キーを読み取れませんでした");
+        }
+        const getKey = (imageUrl) => imageUrl.split("/").pop().split(".")[0];
+        const originalKey = getKey(wbiImage.img_url) + getKey(wbiImage.sub_url);
+        const permutation = [
+          46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+          27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+          37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+          22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52
+        ];
+        return permutation.map((index) => originalKey[index]).join("").slice(0, 32);
+      };
+      const md5 = (text) => {
+        const bytes = Array.from(new TextEncoder().encode(text));
+        const bitLength = bytes.length * 8;
+        bytes.push(128);
+        while (bytes.length % 64 !== 56) bytes.push(0);
+        const lowBits = bitLength >>> 0;
+        const highBits = Math.floor(bitLength / 4294967296);
+        for (let index = 0; index < 4; index++) bytes.push((lowBits >>> (index * 8)) & 255);
+        for (let index = 0; index < 4; index++) bytes.push((highBits >>> (index * 8)) & 255);
+
+        const shifts = [
+          7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+          5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+          4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+          6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+        ];
+        const constants = Array.from(
+          { length: 64 },
+          (_value, index) => Math.floor(Math.abs(Math.sin(index + 1)) * 4294967296) >>> 0
+        );
+        let a0 = 0x67452301;
+        let b0 = 0xefcdab89;
+        let c0 = 0x98badcfe;
+        let d0 = 0x10325476;
+
+        for (let offset = 0; offset < bytes.length; offset += 64) {
+          const words = [];
+          for (let index = 0; index < 16; index++) {
+            const start = offset + index * 4;
+            words[index] = (
+              bytes[start] |
+              (bytes[start + 1] << 8) |
+              (bytes[start + 2] << 16) |
+              (bytes[start + 3] << 24)
+            ) >>> 0;
+          }
+
+          let a = a0;
+          let b = b0;
+          let c = c0;
+          let d = d0;
+          for (let index = 0; index < 64; index++) {
+            let f;
+            let wordIndex;
+            if (index < 16) {
+              f = (b & c) | (~b & d);
+              wordIndex = index;
+            } else if (index < 32) {
+              f = (d & b) | (~d & c);
+              wordIndex = (5 * index + 1) % 16;
+            } else if (index < 48) {
+              f = b ^ c ^ d;
+              wordIndex = (3 * index + 5) % 16;
+            } else {
+              f = c ^ (b | ~d);
+              wordIndex = (7 * index) % 16;
+            }
+            const sum = (a + f + constants[index] + words[wordIndex]) >>> 0;
+            const rotated = ((sum << shifts[index]) | (sum >>> (32 - shifts[index]))) >>> 0;
+            a = d;
+            d = c;
+            c = b;
+            b = (b + rotated) >>> 0;
+          }
+          a0 = (a0 + a) >>> 0;
+          b0 = (b0 + b) >>> 0;
+          c0 = (c0 + c) >>> 0;
+          d0 = (d0 + d) >>> 0;
+        }
+
+        return [a0, b0, c0, d0].map((word) =>
+          [0, 8, 16, 24].map((shift) =>
+            ((word >>> shift) & 255).toString(16).padStart(2, "0")
+          ).join("")
+        ).join("");
+      };
+      const nativeRequest = performance.getEntriesByType("resource")
+        .map((entry) => entry.name)
+        .find((name) => name.includes("/x/web-interface/wbi/search/all/v2"));
+      const nativeParams = nativeRequest
+        ? new URL(nativeRequest).searchParams
+        : null;
+
+      const requestPage = async (page, mixinKey) => {
+        const params = {};
+        if (nativeParams) {
+          for (const [key, value] of nativeParams.entries()) {
+            if (key !== "keyword" && key !== "page" && key !== "w_rid" && key !== "wts") {
+              params[key] = value;
+            }
+          }
+        }
+        params.keyword = searchKeyword;
+        params.page = String(page);
+        params.page_size = params.page_size || "20";
+        params.web_location = params.web_location || "1280306";
+        params.platform = params.platform || "h5";
+        params["x-bili-locale-json"] = params["x-bili-locale-json"] ||
+          "{\"c_locale\":{\"language\":\"zh\",\"script\":\"Hans\"},\"always_translate\":false}";
+        params["x-bili-device-req-json"] = params["x-bili-device-req-json"] ||
+          "{\"platform\":\"web\",\"device\":\"pc\",\"spmid\":\"333.938\",\"mobi_app\":\"web_cn\"}";
+        params.wts = String(Math.floor(Date.now() / 1000));
+        const query = Object.keys(params).sort().map((key) =>
+          encodeURIComponent(key) + "=" +
+            encodeURIComponent(params[key]).replace(/[!'()*]/g, "")
+        ).join("&");
+        params.w_rid = md5(query + mixinKey);
+
+        const apiUrl = new URL("https://api.bilibili.com/x/web-interface/wbi/search/all/v2");
+        for (const [key, value] of Object.entries(params)) {
+          apiUrl.searchParams.set(key, value);
+        }
         const response = await fetch(apiUrl.href, { credentials: "include" });
         if (!response.ok) {
           throw new Error(page + "ページ目の取得に失敗しました (HTTP " + response.status + ")");
@@ -58,7 +187,11 @@
         if (Number(payload.data.page) !== page) {
           throw new Error(page + "ページ目ではない検索結果が返されました");
         }
-        return payload.data;
+        const videos = payload.data.result.find((group) => group.result_type === "video");
+        if (!videos || !Array.isArray(videos.data)) {
+          throw new Error(page + "ページ目の動画一覧を読み取れませんでした");
+        }
+        return Object.assign({}, payload.data, { result: videos.data });
       };
       const getPlainTitle = (value) => {
         const parsed = new DOMParser().parseFromString(String(value || ""), "text/html");
@@ -68,7 +201,8 @@
 
       try {
         status.textContent = "Bilibiliから検索結果を取得しています...";
-        const firstPage = await requestPage(1);
+        const mixinKey = await getWbiMixinKey();
+        const firstPage = await requestPage(1, mixinKey);
         const pageCount = Number(firstPage.numPages);
         if (!Number.isInteger(pageCount) || pageCount < 1) {
           throw new Error("検索ページ数を確認できませんでした");
@@ -84,7 +218,7 @@
             "ページを取得しています...";
           const batch = await Promise.all(
             Array.from({ length: end - start + 1 }, (_value, index) =>
-              requestPage(start + index)
+              requestPage(start + index, mixinKey)
             )
           );
           for (const pageData of batch) allResults.push(...pageData.result);
