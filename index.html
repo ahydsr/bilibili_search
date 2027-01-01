@@ -215,9 +215,8 @@
           if (keep) matched++;
           else hidden++;
         }
-        status.textContent = matched
-          ? "タイトル一致: " + matched + "件 / 非表示: " + hidden + "件。"
-          : "タイトル一致: 0件 / 非表示: " + hidden + "件。";
+        status.textContent = "対象カード: " + allCards.length +
+          "件 / 一致: " + matched + "件 / 非表示: " + hidden + "件。";
       };
 
       observer = new MutationObserver(scheduleApply);
